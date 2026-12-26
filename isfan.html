@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Для Исфана</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>html,body{margin:0;height:100%;background:#08080a}video{width:100%;height:100%;object-fit:contain}button{position:fixed;inset:0;width:100%;border:0;background:#0008;color:#fff;font:700 24px system-ui}</style></head>
+<body>
+<video src="isfan.mp4" playsinline loop preload="auto"></video>
+<button>▶ Нажми, братишка</button>
+<script>
+const tg=window.Telegram&&Telegram.WebApp;if(tg){tg.ready();tg.expand();}
+document.querySelector('button').onclick=e=>{e.target.remove();document.querySelector('video').play()};
+</script>
+</body></html>
