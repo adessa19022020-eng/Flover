@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Паризода — 3D Flower</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #050507;
+      color: #f3edf3;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      overflow: hidden;
+    }
+    #canvas-wrap {
+      position: fixed;
+      inset: 0;
+    }
+    .hud {
+      position: fixed;
+      top: 18px;
+      left: 20px;
+      right: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .stats {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: rgba(10, 10, 14, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(8px);
+      padding: 12px 14px;
+      border-radius: 12px;
+    }
+    .stats .label {
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(243, 237, 243, 0.6);
+    }
+    .stats .val {
+      font-size: 22px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #ff9fd6;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+    }
+    button {
+      background: rgba(18, 18, 24, 0.72);
+      color: #f3edf3;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    button:hover {
+      background: rgba(255, 120, 190, 0.18);
+      border-color: rgba(255, 159, 214, 0.5);
+    }
+    button.active {
+      background: rgba(255, 105, 180, 0.28);
+      border-color: #ff85c8;
+    }
+    .quote {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      max-width: 720px;
+      padding: 0 20px;
+      font-size: 16px;
+      line-height: 1.5;
+      color: rgba(255, 240, 248, 0.92);
+      opacity: 0;
+      transition: opacity 1.2s ease;
+      pointer-events: none;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.9);
+      z-index: 10;
+    }
+    .quote.visible { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <div class="hud">
+    <div class="stats">
+      <div class="label">Паризода · частиц</div>
+      <div class="val" id="counter">0</div>
+    </div>
+    <div class="controls">
+      <button data-stage="bud">bud</button>
+      <button data-stage="stem">stem</button>
+      <button data-stage="bloom" class="active">bloom</button>
+      <button data-stage="quote">quote</button>
+      <button id="replay">replay</button>
+    </div>
+  </div>
+
+  <div class="quote" id="quote">Паризода</div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const WORD_VARIANTS = [
+      'Паризода',
+      'Parizoda',
+      'ПАРИЗОДА',
+      'PARIZODA',
+      'Parizoda ♡',
+      'Паризода ♥'
+    ];
+
+    const container = document.getElementById('canvas-wrap');
+    const counterEl = document.getElementById('counter');
+    const quoteEl = document.getElementById('quote');
+    const buttons = Array.from(document.querySelectorAll('button[data-stage]'));
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x050507, 0.022);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 120);
+    camera.position.set(0, 2.2, 13.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 1.2, 0);
+
+    function createWordTexture(text, color) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.font = '600 34px "Inter", "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = color;
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    const palette = ['#ff5ca8', '#ff8fd1', '#ffd1eb', '#e868b8', '#7be39b', '#a8f0bd'];
+    const wordSprites = [];
+    const wordGroup = new THREE.Group();
+    scene.add(wordGroup);
+
+    const SPRITE_COUNT = 260;
+    for (let i = 0; i < SPRITE_COUNT; i++) {
+      const isStem = i < 36;
+      const word = isStem ? 'Паризода' : WORD_VARIANTS[i % WORD_VARIANTS.length];
+      const color = isStem
+        ? palette[4 + (i % 2)]
+        : palette[i % 4];
+      const mat = new THREE.SpriteMaterial({
+        map: createWordTexture(word, color),
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      const sprite = new THREE.Sprite(mat);
+      const scale = isStem ? 0.95 : 1.15 + (i % 5) * 0.22;
+      sprite.scale.set(scale * 2.2, scale * 0.55, 1);
+      wordGroup.add(sprite);
+      wordSprites.push({ sprite, isStem, index: i });
+    }
+
+    const TOTAL_POINTS = 22186;
+    const positions = new Float32Array(TOTAL_POINTS * 3);
+    const targetsBud = new Float32Array(TOTAL_POINTS * 3);
+    const targetsStem = new Float32Array(TOTAL_POINTS * 3);
+    const targetsBloom = new Float32Array(TOTAL_POINTS * 3);
+    const colors = new Float32Array(TOTAL_POINTS * 3);
+
+    const cPetalA = new THREE.Color('#ff4fa3');
+    const cPetalB = new THREE.Color('#ffc4e4');
+    const cStem = new THREE.Color('#4fd688');
+    const cTmp = new THREE.Color();
+
+    for (let i = 0; i < TOTAL_POINTS; i++) {
+      const u = i / TOTAL_POINTS;
+      const i3 = i * 3;
+
+      if (u < 0.16) {
+        const t = u / 0.16;
+        const angle = t * Math.PI * 36;
+        const r = 0.28 + 0.12 * Math.sin(t * 14);
+        const y = -4.5 + t * 5.2;
+        targetsStem[i3] = Math.cos(angle) * r;
+        targetsStem[i3 + 1] = y;
+        targetsStem[i3 + 2] = Math.sin(angle) * r;
+
+        targetsBud[i3] = targetsStem[i3] * 0.7;
+        targetsBud[i3 + 1] = y * 0.75;
+        targetsBud[i3 + 2] = targetsStem[i3 + 2] * 0.7;
+
+        targetsBloom[i3] = targetsStem[i3];
+        targetsBloom[i3 + 1] = y;
+        targetsBloom[i3 + 2] = targetsStem[i3 + 2];
+
+        cTmp.copy(cStem).lerp(new THREE.Color('#9ff5c2'), (i % 7) / 7);
+      } else {
+        const p = (u - 0.16) / 0.84;
+        const petals = 7;
+        const theta = p * Math.PI * 2 * petals;
+        const layer = Math.floor(p * 18) / 18;
+
+        const rBud = (0.4 + 1.3 * Math.sin(Math.PI * layer)) * (0.65 + 0.35 * Math.cos(theta * 3));
+        targetsBud[i3] = Math.cos(theta) * rBud;
+        targetsBud[i3 + 1] = 0.6 + layer * 3.1;
+        targetsBud[i3 + 2] = Math.sin(theta) * rBud;
+
+        const rBloom = 0.35 + layer * 4.4 * (0.72 + 0.28 * Math.pow(Math.abs(Math.cos(theta * 0.5 * petals)), 0.7));
+        const cupY = 1.1 + Math.pow(layer, 1.35) * 2.8 - Math.pow(Math.max(0, layer - 0.65), 1.6) * 2.4;
+        targetsBloom[i3] = Math.cos(theta) * rBloom;
+        targetsBloom[i3 + 1] = cupY + Math.sin(theta * petals) * 0.25 * layer;
+        targetsBloom[i3 + 2] = Math.sin(theta) * rBloom;
+
+        targetsStem[i3] = targetsBud[i3] * 0.55;
+        targetsStem[i3 + 1] = 0.5 + layer * 1.4;
+        targetsStem[i3 + 2] = targetsBud[i3 + 2] * 0.55;
+
+        cTmp.copy(cPetalA).lerp(cPetalB, layer);
+      }
+
+      positions[i3] = (Math.random() - 0.5) * 18;
+      positions[i3 + 1] = (Math.random() - 0.5) * 14;
+      positions[i3 + 2] = (Math.random() - 0.5) * 18;
+
+      colors[i3] = cTmp.r;
+      colors[i3 + 1] = cTmp.g;
+      colors[i3 + 2] = cTmp.b;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const mat = new THREE.PointsMaterial({
+      size: 0.065,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const points = new THREE.Points(geo, mat);
+    scene.add(points);
+
+    let stage = 'bloom';
+    let progress = 0;
+
+    function setStage(nextStage) {
+      stage = nextStage;
+      buttons.forEach(b => b.classList.toggle('active', b.dataset.stage === stage));
+      quoteEl.classList.toggle('visible', stage === 'quote');
+    }
+
+    buttons.forEach(btn => btn.addEventListener('click', () => setStage(btn.dataset.stage)));
+    document.getElementById('replay').addEventListener('click', () => {
+      progress = 0;
+      setStage('bud');
+      setTimeout(() => setStage('stem'), 1600);
+      setTimeout(() => setStage('bloom'), 3600);
+      setTimeout(() => setStage('quote'), 7500);
+    });
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+      const elapsed = clock.getElapsedTime();
+
+      progress = Math.min(1, progress + dt * 0.14);
+      const shownCount = Math.floor(TOTAL_POINTS * (0.18 + 0.82 * Math.min(1, progress * 1.35)));
+      counterEl.textContent = shownCount.toLocaleString('ru-RU');
+
+      const activeTarget =
+        stage === 'bud' ? targetsBud :
+        stage === 'stem' ? targetsStem :
+        targetsBloom;
+
+      const posAttr = geo.getAttribute('position');
+      const arr = posAttr.array;
+      const lerpFactor = 1 - Math.exp(-dt * 3.2);
+
+      for (let i = 0; i < TOTAL_POINTS; i++) {
+        const i3 = i * 3;
+        arr[i3] += (activeTarget[i3] - arr[i3]) * lerpFactor;
+        arr[i3 + 1] += (activeTarget[i3 + 1] - arr[i3 + 1]) * lerpFactor;
+        arr[i3 + 2] += (activeTarget[i3 + 2] - arr[i3 + 2]) * lerpFactor;
+      }
+      posAttr.needsUpdate = true;
+
+      for (let i = 0; i < wordSprites.length; i++) {
+        const item = wordSprites[i];
+        const u = i / wordSprites.length;
+        if (item.isStem) {
+          const y = -4.2 + u * 18;
+          item.sprite.position.set(
+            Math.cos(elapsed * 0.6 + i) * 0.8,
+            y,
+            Math.sin(elapsed * 0.6 + i) * 0.8
+          );
+        } else {
+          const angle = u * Math.PI * 10 + elapsed * 0.25;
+          const radius = stage === 'bud' ? 1.7 : 4.6 + Math.sin(elapsed + i) * 0.5;
+          const y = stage === 'stem' ? -1.5 + (i % 12) * 0.6 : 1.0 + Math.cos(u * Math.PI * 4) * 2.5;
+          item.sprite.position.set(
+            Math.cos(angle) * radius,
+            y,
+            Math.sin(angle) * radius
+          );
+        }
+      }
+
+      points.rotation.y += dt * 0.16;
+      wordGroup.rotation.y -= dt * 0.08;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
